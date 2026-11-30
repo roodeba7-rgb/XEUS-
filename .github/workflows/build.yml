@@ -1,0 +1,48 @@
+name: Build Xeus APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unpack the app
+        run: |
+          zip=$(ls -S -- *.zip 2>/dev/null | head -n 1)
+          if [ -z "$zip" ]; then
+            echo "::error::No zip found. Upload xeus-android.zip to the main page of this repository."
+            exit 1
+          fi
+          echo "Using $zip"
+          rm -rf xeus-android
+          unzip -q -o "$zip"
+          if ! grep -q "versionName '2.0'" xeus-android/app/build.gradle; then
+            echo "::error::$zip is not the new Xeus. Upload the new xeus-android.zip."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.7'
+          cache-disabled: true
+
+      - name: Build
+        run: gradle -p xeus-android assembleDebug --no-daemon
+
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp xeus-android/app/build/outputs/apk/debug/app-debug.apk Xeus.apk
+          gh release create "xeus-${{ github.run_id }}-${{ github.run_attempt }}" Xeus.apk \
+            --title "Xeus build ${{ github.run_number }}" \
+            --notes "Tap Xeus.apk to download."
